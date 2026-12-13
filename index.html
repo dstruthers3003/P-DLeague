@@ -441,9 +441,7 @@ code.k{font-size:12px;background:var(--surface-2);padding:1px 5px;border-radius:
       <div class="card-body">
         <div class="row"><div><label class="f" for="starAdminGw">Gameweek</label><select id="starAdminGw"></select></div></div>
         <div class="tw" style="margin-top:12px"><table id="tblStarAdmin"></table></div>
-        <div class="act" style="margin-top:14px"><button class="primary" id="starAdminCopy">Copy the block for config.json</button></div>
-        <p class="small" style="margin:10px 0 6px">Paste this over the <code class="k">"picks"</code> section of <code class="k">config.json</code> in the repo. Every manager sees the picks on the next update.</p>
-        <textarea id="starAdminOut" rows="8" readonly style="width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px"></textarea>
+        <p class="small" style="margin:14px 0 0">Pick a gameweek and set the nine dropdowns. That is it — tell Claude you have done it and the picks go live for everyone. Nothing to copy out.</p>
       </div>
     </div>
     <div class="card">
@@ -1375,7 +1373,6 @@ function renderStarAdmin(){
     setStarPick(gw, s.dataset.eid, s.value);
     renderStar();
   }));
-  $('#starAdminOut').value = starConfigBlock();
 }
 function setStarPick(gw, eid, el){
   if (!S.local.picks[gw]) S.local.picks[gw] = {};
@@ -1528,11 +1525,6 @@ $('#starCopy').addEventListener('click', () => {
   copyText(pickLine(who, gw, playerName(Number(el))), 'Copied — paste it into the group chat.');
   renderStar();
 });
-$('#starAdminCopy').addEventListener('click', () => {
-  const block = starConfigBlock();
-  copyText(block, 'Copied — paste it over the "picks" section of config.json.');
-});
-
 async function copyText(txt, okMsg){
   try { await navigator.clipboard.writeText(txt); toast(okMsg); return; }
   catch(e){}
