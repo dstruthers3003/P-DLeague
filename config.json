@@ -15,6 +15,8 @@
     "apr": 60,
     "may": 60
   },
+  "_picks": "December star players, by gameweek then league_entry id, as player element ids. Do not type these by hand: turn on the admin view on the Star Player tab (tap the crest three times), set everyone from the dropdowns, and paste the block it gives you over the section below.",
+  "picks": {},
   "_draft": "Rounds 1 and 2 as the league agreed them, by league_entry id. The draft API records different pairs; these are the ones that count.",
   "draft": {
     "140573": [

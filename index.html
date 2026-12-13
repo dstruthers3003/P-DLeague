@@ -430,10 +430,20 @@ code.k{font-size:12px;background:var(--surface-2);padding:1px 5px;border-radius:
       <div class="card-body">
         <div class="row">
           <div><label class="f" for="starWho">You</label><select id="starWho"></select></div>
-          <div><label class="f" for="starPlayer">Star player</label><input type="text" id="starPlayer" placeholder="Player name" list="playerList"></div>
+          <div><label class="f" for="starPlayer">Star player</label><select id="starPlayer"></select></div>
           <div class="act"><button class="primary" id="starCopy">Copy pick for the group chat</button></div>
         </div>
-        <p class="small" style="margin:10px 0 0">Paste the line it gives you into WhatsApp. Whoever runs the league sends them on to be added to the page.</p>
+        <p class="small" style="margin:10px 0 0">The list only holds the players in your squad that gameweek, so a pick is always a real player. Paste the line it gives you into WhatsApp.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px" id="starAdmin" hidden>
+      <div class="card-head"><h3>Enter everyone's picks</h3><span class="meta" id="starAdminMeta"></span></div>
+      <div class="card-body">
+        <div class="row"><div><label class="f" for="starAdminGw">Gameweek</label><select id="starAdminGw"></select></div></div>
+        <div class="tw" style="margin-top:12px"><table id="tblStarAdmin"></table></div>
+        <div class="act" style="margin-top:14px"><button class="primary" id="starAdminCopy">Copy the block for config.json</button></div>
+        <p class="small" style="margin:10px 0 6px">Paste this over the <code class="k">"picks"</code> section of <code class="k">config.json</code> in the repo. Every manager sees the picks on the next update.</p>
+        <textarea id="starAdminOut" rows="8" readonly style="width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px"></textarea>
       </div>
     </div>
     <div class="card">
@@ -764,6 +774,32 @@ function pickFor(gw, eid, kind){
   const g = S.local.picks[gw]; if (!g) return null;
   const p = g[eid]; return p ? p[kind] : null;
 }
+// Star picks are stored as element ids, not names: a dropdown of the manager's
+// own squad cannot be misspelt, and the id survives a player changing club.
+// Anything in season.json came from config.json and is what everyone sees;
+// a local pick is only this device's own draft until it is added there.
+function sharedStar(gw, eid){
+  const p = S.data && S.data.picks && S.data.picks[gw];
+  const v = p ? p[eid] : null;
+  return v == null ? null : Number(v);
+}
+function localStar(gw, eid){
+  const g = S.local.picks[gw]; if (!g) return null;
+  const p = g[eid]; if (!p) return null;
+  if (p.starEl != null) return Number(p.starEl);
+  return p.star != null ? findElementByName(p.star) : null;   // picks made by the old name box
+}
+function starElement(gw, eid){
+  const s = sharedStar(gw, eid);
+  return s != null ? s : localStar(gw, eid);
+}
+// A star must be a player that manager actually had that week, so score it from
+// their own squad rather than the league-wide pool.
+function ownPlayerPts(gw, eid, el){
+  const s = squad(gw, eid); if (!s || !Array.isArray(s.start)) return null;
+  for (const p of s.start.concat(s.bench || [])) if (String(p.e) === String(el)) return p.p || 0;
+  return null;
+}
 function rawPts(gw, elementId){
   const dp = S.data && S.data.draftPts && S.data.draftPts[gw];
   if (dp && dp[elementId] != null) return dp[elementId];
@@ -788,10 +824,8 @@ function findElementByName(name){
   return hit ? Number(hit) : null;
 }
 function starPts(gw, eid){
-  const nm = pickFor(gw, eid, 'star'); if (!nm) return null;
-  const el = findElementByName(nm); if (!el) return null;
-  const p = playerPtsInGw(gw, el);
-  return p == null ? null : p;
+  const el = starElement(gw, eid); if (el == null) return null;
+  return ownPlayerPts(gw, eid, el);
 }
 
 /* ===================== prize scoring ===================== */
@@ -1248,6 +1282,8 @@ function renderStar(){
     form.hidden = false;
     $('#starGwMeta').textContent = 'Gameweek ' + w.ng;
   }
+  renderStarForm();
+  renderStarAdmin();
 
   const t = $('#tblStarDec');
   if (!S.data){ t.innerHTML = '<tbody><tr><td>' + NEED_DATA() + '</td></tr></tbody>'; return; }
@@ -1258,7 +1294,7 @@ function renderStar(){
   }
   const rows = entries().map(e => {
     let tot = 0, n = 0, last = null;
-    for (const g of gws){ const v = starPts(g, e.id); if (v != null){ tot += v; n++; last = {g, v, nm: pickFor(g, e.id, 'star')}; } }
+    for (const g of gws){ const v = starPts(g, e.id); if (v != null){ tot += v; n++; last = {g, v, nm: playerName(starElement(g, e.id))}; } }
     return {eid:e.id, tot, n, missed: gws.length - n, last};
   }).sort((a,b) => b.tot - a.tot);
   t.innerHTML = '<thead><tr><th class="rank">#</th><th>Team</th><th class="num">Star pts</th><th class="num">Weeks named</th><th>Latest pick</th></tr></thead><tbody>' +
@@ -1266,6 +1302,87 @@ function renderStar(){
       '<td class="num big">' + r.tot + '</td>' +
       '<td class="num">' + r.n + ' of ' + gws.length + (r.missed ? ' <span class="small">(' + r.missed + ' missed)</span>' : '') + '</td>' +
       '<td class="small">' + (r.last ? esc(r.last.nm) + ' · GW' + r.last.g + ' · ' + r.last.v + ' pts' : '—') + '</td></tr>').join('') + '</tbody>';
+}
+
+/* ---------- star player: squad-backed dropdowns ---------- */
+// You name a star BEFORE the gameweek, but squads only exist for weeks that have
+// started. For an upcoming week, fall back to the latest squad we do have — it is
+// the same side bar a transfer, and the pick is validated again when the week lands.
+function squadSourceGw(gw){
+  if (squad(gw, entries()[0] && entries()[0].id)) return gw;
+  const played = playedGws().filter(g => g <= gw);
+  return played.length ? Math.max(...played) : (playedGws().length ? Math.max(...playedGws()) : null);
+}
+function squadOptions(gw, eid, selected){
+  const src = squadSourceGw(gw);
+  const s = src == null ? null : squad(src, eid);
+  if (!s || !Array.isArray(s.start)) return '<option value="">No squad data yet</option>';
+  const list = s.start.concat(Array.isArray(s.bench) ? s.bench : []);
+  return '<option value="">— no pick —</option>' + list.map(p =>
+    '<option value="' + p.e + '"' + (String(p.e) === String(selected) ? ' selected' : '') + '>' +
+    esc(playerName(p.e)) + '</option>').join('');
+}
+function renderStarForm(){
+  const sel = $('#starPlayer'); if (!sel) return;
+  const who = $('#starWho') ? $('#starWho').value : '';
+  const gw = starWindowState().ng;
+  if (!who){ sel.innerHTML = '<option value="">Pick who you are first</option>'; return; }
+  sel.innerHTML = squadOptions(gw, who, starElement(gw, who));
+  const src = squadSourceGw(gw);
+  const meta = $('#starGwMeta');
+  if (meta && src != null && src !== gw) meta.textContent = 'Gameweek ' + gw + ' · squad as at GW' + src;
+}
+function allStarPicks(){
+  const out = {};
+  for (const g of decGws()){
+    const row = {};
+    for (const e of entries()){ const el = starElement(g, e.id); if (el != null) row[e.id] = el; }
+    if (Object.keys(row).length) out[g] = row;
+  }
+  return out;
+}
+function starConfigBlock(){
+  const picks = allStarPicks();
+  const lines = Object.keys(picks).sort((a,b) => a - b).map(g =>
+    '    "' + g + '": { ' + Object.keys(picks[g]).map(k => '"' + k + '": ' + picks[g][k]).join(', ') + ' }');
+  return '  "picks": {\n' + lines.join(',\n') + '\n  }';
+}
+function renderStarAdmin(){
+  const card = $('#starAdmin'); if (!card) return;
+  card.hidden = !isAdmin();
+  if (card.hidden || !S.data) return;
+  const gsel = $('#starAdminGw');
+  const gws = decGws();
+  if (gsel.options.length !== gws.length){
+    gsel.innerHTML = gws.map(g => '<option value="' + g + '">Gameweek ' + g + '</option>').join('');
+    const played = monthGws('dec');
+    gsel.value = String(played.length ? Math.max(...played) : gws[0]);
+    if (!gsel.dataset.wired){ gsel.dataset.wired = '1'; gsel.addEventListener('change', renderStar); }
+  }
+  const gw = Number(gsel.value);
+  const src = squadSourceGw(gw);
+  $('#starAdminMeta').textContent = src != null && src !== gw ? 'GW' + gw + ' · squads as at GW' + src : 'GW' + gw;
+  $('#tblStarAdmin').innerHTML =
+    '<thead><tr><th>Team</th><th>Star player</th><th class="num">Pts</th></tr></thead><tbody>' +
+    entries().map(e => {
+      const cur = starElement(gw, e.id);
+      const pts = cur == null ? null : ownPlayerPts(gw, e.id, cur);
+      return '<tr>' + whoCell(e.id) +
+        '<td><select class="starSet" data-eid="' + e.id + '">' + squadOptions(gw, e.id, cur) + '</select></td>' +
+        '<td class="num big">' + (pts == null ? '<span class="small">–</span>' : pts) + '</td></tr>';
+    }).join('') + '</tbody>';
+  $$('#tblStarAdmin .starSet').forEach(s => s.addEventListener('change', () => {
+    setStarPick(gw, s.dataset.eid, s.value);
+    renderStar();
+  }));
+  $('#starAdminOut').value = starConfigBlock();
+}
+function setStarPick(gw, eid, el){
+  if (!S.local.picks[gw]) S.local.picks[gw] = {};
+  if (!S.local.picks[gw][eid]) S.local.picks[gw][eid] = {};
+  if (el === '' || el == null) delete S.local.picks[gw][eid].starEl;
+  else S.local.picks[gw][eid].starEl = Number(el);
+  saveLocal();
 }
 
 function renderCup(){
@@ -1395,6 +1512,27 @@ $$('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.ta
 $('#monthPick').addEventListener('change', e => { S.monthKey = e.target.value; renderMonth(); });
 $('#gwPick').addEventListener('change', e => { S.gw = Number(e.target.value); renderWeekly(); });
 
+$('#starWho').addEventListener('change', renderStarForm);
+$('#starPlayer').addEventListener('change', () => {
+  const who = $('#starWho').value; if (!who) return;
+  setStarPick(starWindowState().ng, who, $('#starPlayer').value);
+  renderStar();
+});
+$('#starCopy').addEventListener('click', () => {
+  const who = $('#starWho').value;
+  const el = $('#starPlayer').value;
+  if (!who) return toast('Pick who you are first.');
+  if (!el) return toast('Choose a player from your squad.');
+  const gw = starWindowState().ng;
+  setStarPick(gw, who, el);
+  copyText(pickLine(who, gw, playerName(Number(el))), 'Copied — paste it into the group chat.');
+  renderStar();
+});
+$('#starAdminCopy').addEventListener('click', () => {
+  const block = starConfigBlock();
+  copyText(block, 'Copied — paste it over the "picks" section of config.json.');
+});
+
 async function copyText(txt, okMsg){
   try { await navigator.clipboard.writeText(txt); toast(okMsg); return; }
   catch(e){}
@@ -1443,7 +1581,7 @@ function isAdmin(){
 function setAdmin(on){
   try { on ? localStorage.setItem(ADMIN_KEY, '1') : localStorage.removeItem(ADMIN_KEY); } catch(e){}
   applyAdmin();
-  toast(on ? 'Admin view on — the Data tab is visible on this device.' : 'Admin view off.');
+  toast(on ? 'Admin view on — the Data tab and the star player entry grid are visible on this device.' : 'Admin view off.');
 }
 function applyAdmin(){
   const on = isAdmin();
@@ -1454,6 +1592,7 @@ function applyAdmin(){
     if (panel && !on) panel.hidden = true;
   });
   if (!on && ADMIN_TABS.includes(S.tab)) switchTab('season');
+  const sa = $('#starAdmin'); if (sa) sa.hidden = !on;
 }
 (function(){
   let taps = [], t0 = 0;

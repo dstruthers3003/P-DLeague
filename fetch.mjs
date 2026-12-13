@@ -163,6 +163,25 @@ for (const gw of [...complete, ...live]) {
   log(`GW${gw} ${settled ? 'settled' : 'in play'}`);
 }
 
+// December's star player picks are the one thing no API can supply. They live in
+// config.json as element ids — set from the dropdown on the page, so never a
+// misspelt name — and are checked here against the squad the manager really had.
+const picks = {};
+for (const [gw, row] of Object.entries(cfg.picks || {})) {
+  const out = {};
+  for (const [eid, el] of Object.entries(row || {})) {
+    const id = Number(el);
+    if (!Number.isFinite(id)) { log(`GW${gw}: ${eid} has a pick that is not a player id, skipped`); continue; }
+    const sq = gws[gw] && gws[gw].squads && gws[gw].squads[eid];
+    if (sq && !sq.start.concat(sq.bench).some(p => p.e === id)) {
+      log(`GW${gw}: ${players[id] ? players[id].n : id} was not in ${eid}'s squad that week — it will score nothing`);
+    }
+    out[eid] = id;
+  }
+  if (Object.keys(out).length) picks[gw] = out;
+}
+log(`star picks: ${Object.keys(picks).length ? Object.keys(picks).sort((a,b)=>a-b).map(g => 'GW' + g + ' ×' + Object.keys(picks[g]).length).join(', ') : 'none set'}`);
+
 const out = {
   v: 2,
   leagueId: LEAGUE,
@@ -170,7 +189,7 @@ const out = {
   generated: new Date().toISOString(),
   currentEvent: game.current_event,
   nextEvent: game.next_event,
-  entries, players, gws, draftPts,
+  entries, players, gws, draftPts, picks,
   draft: cfg.draft,
   cal,
   calDerived: derived || null,
