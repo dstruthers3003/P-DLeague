@@ -15,7 +15,7 @@
     "apr": 60,
     "may": 60
   },
-  "_picks": "December star players, by gameweek then league_entry id, as player element ids. Do not type these by hand: turn on the admin view on the Star Player tab (tap the crest three times), set everyone from the dropdowns, and paste the block it gives you over the section below.",
+  "_picks": "December star players, by gameweek then league_entry id, as player element ids. Set them from the dropdowns on the admin grid of the Star Player tab (tap the crest three times), then ask Claude to commit them.",
   "picks": {
     "13": {
       "140573": 368,
@@ -46,6 +46,7 @@
       "141892": 411,
       "142292": 397,
       "143581": 591,
+      "161025": 87,
       "161876": 13,
       "173303": 426
     }
